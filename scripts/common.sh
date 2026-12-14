@@ -2,6 +2,8 @@
 # Settings file: $DBO_ENV, or ~/.dbo.env by default. It holds your API key,
 # so keep it private (chmod 600) and never put it in the repo.
 set -u
+# cron starts jobs with a bare PATH; add the usual places, Termux included
+PATH="/data/data/com.termux/files/usr/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 DBO_ENV="${DBO_ENV:-$HOME/.dbo.env}"
 if [ ! -f "$DBO_ENV" ]; then
   echo "Settings file $DBO_ENV not found. See docs/setup-termux.md or docs/setup-linux-vm.md." >&2

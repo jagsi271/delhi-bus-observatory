@@ -54,6 +54,15 @@ def main(argv=None):
     except (OSError, ValueError):
         problem = "no heartbeat file yet"
     if problem is None:
+        ping = os.environ.get("DBO_PING_URL", "").strip()
+        if ping:
+            # Optional outside check (for example healthchecks.io): if these
+            # pings stop because the phone died, that service emails you.
+            try:
+                import urllib.request
+                urllib.request.urlopen(ping, timeout=15).read()
+            except Exception as e:
+                print("ping failed: %s" % type(e).__name__)
         if wd.get("down_since"):
             alerts.send({}, "collector_back", "Bus collector is running again.")
         wd = {}

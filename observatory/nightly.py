@@ -212,6 +212,7 @@ def main(argv=None):
     ap.add_argument("--month", help="also write the snapshot for YYYY-MM")
     ap.add_argument("--keep-days", type=int, default=14)
     ap.add_argument("--no-upload", action="store_true")
+    ap.add_argument("--skip-processing", action="store_true")
     args = ap.parse_args(argv)
     log = lambda s: print(s, flush=True)
     today = dt.datetime.now(IST).date()
@@ -235,6 +236,18 @@ def main(argv=None):
     summ = os.path.join(summ_dir, "%s-polls.json" % day)
     with open(summ, "w") as fh:
         json.dump(s, fh, indent=1)
+
+    # phase 2: the day's summary tables, if the timetable is set up
+    gtfs = os.environ.get("DBO_GTFS", "").strip()
+    if rows and gtfs and not args.skip_processing:
+        try:
+            from observatory.process import process_day
+            process_day(args.data, day, gtfs, log=log)
+        except Exception as e:
+            problems.append("processing of %s failed (%s: %s)" %
+                            (day, type(e).__name__, str(e)[:120]))
+    elif rows and not gtfs:
+        log("DBO_GTFS not set: skipping the nightly processing")
     log("summary %s: %s polls, %s%% ok, %s rows, %.1f MB raw" % (
         day, s["polls"], s["ok_share_pct"], s.get("raw_rows"),
         s["raw_file_bytes"] / 1e6))
@@ -265,6 +278,10 @@ def main(argv=None):
                     if os.path.exists(sf):
                         upload(sf, "%s/%s/summaries/%s" % (
                             args.remote, d[:7], os.path.basename(sf)))
+                    pdir = os.path.join(args.data, "processed", d)
+                    for pf in sorted(glob.glob(os.path.join(pdir, "*"))):
+                        upload(pf, "%s/%s/processed/%s/%s" % (
+                            args.remote, d[:7], d, os.path.basename(pf)))
                     done.add(d)
                     log("uploaded %s" % d)
                 except Exception as e:
