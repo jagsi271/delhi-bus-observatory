@@ -98,6 +98,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if p.startswith("/hdr/get-file"):
+            if self.headers.get("x-api-key") != FAKE_KEY:
+                self.send_response(401)
+                self.end_headers()
+                self.wfile.write(b'{"message":"Invalid API key"}')
+                return
+            if "realtime" in p:
+                Handler.counter[0] += 20
+                body = build_feed(Handler.counter[0])
+            elif "category=static_gtfs" in p:
+                body = make_zip()
+            else:
+                self.send_response(404)
+                self.end_headers()
+                self.wfile.write(b'{"message":"File not found"}')
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if p.startswith("/static/GTFS.zip"):
             body = make_zip()
             self.send_response(200)
@@ -129,7 +149,7 @@ class FeedCheckTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.srv.shutdown()
 
-    def run_check(self, realtime_path, key=FAKE_KEY):
+    def run_check(self, realtime_path, key=FAKE_KEY, header=False):
         cfg = {
             "source_name": "test", "attribution": "Data: test",
             "key_env_var": "OTD_API_KEY", "key_query_param": "key",
@@ -139,6 +159,12 @@ class FeedCheckTests(unittest.TestCase):
             "discovery_pages": [self.base + "/"],
             "request_timeout_seconds": 5,
         }
+        if header:
+            cfg["key_header"] = "x-api-key"
+            cfg["key_query_param"] = None
+            cfg["static_gtfs_urls"] = [
+                self.base + "/hdr/get-file?agency=x&category=gtfs&filename=GTFS.zip",
+                self.base + "/hdr/get-file?agency=x&category=static_gtfs&filename=GTFS.zip"]
         d = tempfile.mkdtemp()
         cpath = os.path.join(d, "cfg.json")
         with open(cpath, "w") as fh:
@@ -187,6 +213,24 @@ class FeedCheckTests(unittest.TestCase):
         p, files = self.run_check("/old/VehiclePositions.pb", key="wrong")
         self.assertIn("KEY REFUSED OR BLOCKED", p.stdout)
         self.assertNotIn("key=wrong", p.stdout + "".join(files))
+
+    def test_header_key(self):
+        p, files = self.run_check(
+            "/hdr/get-file?agency=x&category=realtime_gtfs&filename=VehiclePositions.pb",
+            header=True)
+        everything = p.stdout + p.stderr + "".join(files)
+        self.assertNotIn(FAKE_KEY, everything)
+        self.assertIn("KEY WORKS", p.stdout)
+        self.assertIn("category=realtime_gtfs", p.stdout)
+        self.assertIn("routes.txt 2 rows", p.stdout)
+        self.assertIn("median_seconds_between_bus_updates: 20", p.stdout)
+
+    def test_header_wrong_key(self):
+        p, files = self.run_check(
+            "/hdr/get-file?agency=x&category=realtime_gtfs&filename=VehiclePositions.pb",
+            key="nope", header=True)
+        self.assertIn("KEY REFUSED OR BLOCKED", p.stdout)
+        self.assertIn("Invalid API key", p.stdout)
 
     def test_no_key(self):
         p, files = self.run_check("/old/VehiclePositions.pb", key="")

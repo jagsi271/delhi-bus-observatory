@@ -1,21 +1,24 @@
 {
-  "_comment": "Where the bus data comes from. No API key here: the key is read only from the OTD_API_KEY environment variable (a GitHub secret, or a line in your phone's private settings file). To switch to the Delhi Transport Stack later, change these addresses only.",
-  "source_name": "Open Transit Data (OTD), Department of Transport, GNCTD",
+  "_comment": "Where the bus data comes from. No API key here: the key is read only from the OTD_API_KEY environment variable (a GitHub secret, or a line in your phone's private settings file) and sent in the header named in key_header. The old OTD address (otd.delhi.gov.in) answers HTTP 410 since the move to the Delhi Transport Stack.",
+  "source_name": "Delhi Transport Stack: Delhi Buses GTFS-RT feed (Open Transit Data, Department of Transport, GNCTD)",
   "attribution": "Data: Open Transit Data (OTD), Department of Transport, Government of NCT of Delhi.",
   "key_env_var": "OTD_API_KEY",
-  "key_query_param": "key",
-  "realtime_vehicle_positions_url": "https://otd.delhi.gov.in/api/realtime/VehiclePositions.pb",
+  "key_header": "x-api-key",
+  "key_query_param": null,
+  "realtime_vehicle_positions_url": "https://dts-backend.transportstack.in/api/dataset/otd/get-file?agency=delhi-buses&category=realtime_gtfs&filename=VehiclePositions.pb",
   "static_gtfs_urls": [
-    "https://otd.delhi.gov.in/data/static/GTFS.zip"
+    "https://dts-backend.transportstack.in/api/dataset/otd/get-file?agency=delhi-buses&category=static_gtfs&filename=GTFS.zip",
+    "https://dts-backend.transportstack.in/api/dataset/otd/get-file?agency=delhi-buses&category=static_gtfs&filename=gtfs.zip",
+    "https://dts-backend.transportstack.in/api/dataset/otd/get-file?agency=delhi-buses&category=gtfs&filename=GTFS.zip",
+    "https://dts-backend.transportstack.in/api/dataset/otd/get-file?agency=delhi-buses&category=gtfs&filename=gtfs.zip",
+    "https://dts-backend.transportstack.in/api/dataset/otd/get-file?agency=delhi-buses&category=static&filename=GTFS.zip",
+    "https://dts-backend.transportstack.in/api/dataset/otd/get-file?agency=delhi-buses&category=static&filename=gtfs.zip"
   ],
   "reachability_urls": [
-    "https://otd.delhi.gov.in/",
+    "https://dts-backend.transportstack.in/",
     "https://delhi.transportstack.in/"
   ],
-  "discovery_pages": [
-    "https://delhi.transportstack.in/"
-  ],
+  "discovery_pages": [],
   "poll_interval_seconds": 20,
-  "request_timeout_seconds": 30,
-  "_status": "14 Dec 2026: the old OTD address answers HTTP 410 Gone and says the API has moved to the Delhi Transport Stack, which issues new keys. Update realtime_vehicle_positions_url and static_gtfs_urls once the Transport Stack address is known."
+  "request_timeout_seconds": 30
 }

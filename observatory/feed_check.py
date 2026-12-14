@@ -68,7 +68,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
-def fetch(url, timeout, key_param=None, max_hops=6):
+def fetch(url, timeout, key_param=None, max_hops=6, key_header=None,
+          key=None):
     """GET url, following redirects by hand so each hop can be recorded.
 
     Returns dict: hops (list of {status, url}), status, final_url, bytes,
@@ -81,9 +82,15 @@ def fetch(url, timeout, key_param=None, max_hops=6):
            "key_kept_on_redirect": None, "seconds": None}
     t0 = time.time()
     current = url
+    origin_host = urllib.parse.urlsplit(url).netloc
     for _ in range(max_hops):
-        req = urllib.request.Request(current, headers={
-            "User-Agent": USER_AGENT, "Accept": "*/*"})
+        headers = {"User-Agent": USER_AGENT, "Accept": "*/*"}
+        # The key header goes only to the host we were asked to call, never
+        # to a host a redirect points at.
+        if key_header and key and \
+                urllib.parse.urlsplit(current).netloc == origin_host:
+            headers[key_header] = key
+        req = urllib.request.Request(current, headers=headers)
         try:
             resp = _OPENER.open(req, timeout=timeout)
             status = resp.status
@@ -106,6 +113,9 @@ def fetch(url, timeout, key_param=None, max_hops=6):
             if key_param:
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(nxt).query)
                 out["key_kept_on_redirect"] = key_param in q
+            elif key_header:
+                out["key_kept_on_redirect"] = (
+                    urllib.parse.urlsplit(nxt).netloc == origin_host)
             current = nxt
             continue
         out.update(status=status, final_url=safe_url(current), bytes=len(body),
@@ -115,6 +125,14 @@ def fetch(url, timeout, key_param=None, max_hops=6):
     out["error"] = "too many redirects"
     out["seconds"] = round(time.time() - t0, 2)
     return out
+
+
+def keyed_fetch(cfg, url, key, timeout):
+    """Fetch url sending the key the way config says: header or query."""
+    if cfg.get("key_header"):
+        return fetch(url, timeout, key_header=cfg["key_header"], key=key)
+    return fetch(with_key(url, cfg["key_query_param"], key), timeout,
+                 key_param=cfg["key_query_param"])
 
 
 def text_snippet(body, n=240):
@@ -136,10 +154,9 @@ def iso(ts):
 
 
 def poll_once(cfg, key, timeout):
-    url = with_key(cfg["realtime_vehicle_positions_url"],
-                   cfg["key_query_param"], key)
-    r = fetch(url, timeout, key_param=cfg["key_query_param"])
-    rec = {"fetched_at": iso(time.time()), "status": r["status"],
+    t_fetch = time.time()
+    r = keyed_fetch(cfg, cfg["realtime_vehicle_positions_url"], key, timeout)
+    rec = {"fetched_at": iso(t_fetch), "status": r["status"],
            "hops": r["hops"], "final_url": r["final_url"],
            "bytes": r["bytes"], "content_type": r["content_type"],
            "seconds": r["seconds"], "error": r["error"],
@@ -156,12 +173,52 @@ def poll_once(cfg, key, timeout):
                 entities=counts["entities"], vehicles=len(vehicles),
                 trip_updates=counts["trip_updates"], alerts=counts["alerts"],
                 newest_vehicle_time=iso(max(ts)) if ts else None,
-                oldest_vehicle_time=iso(min(ts)) if ts else None)
+                oldest_vehicle_time=iso(min(ts)) if ts else None,
+                feed_age_seconds=(round(t_fetch - header["timestamp"])
+                                  if header.get("timestamp") else None),
+                newest_bus_age_seconds=(round(t_fetch - max(ts))
+                                        if ts else None),
+                share_bus_older_than_10_min_pct=(round(100.0 * sum(
+                    1 for x in ts if t_fetch - x > 600) / len(ts), 1)
+                    if ts else None))
         except DecodeError as e:
             rec["decode_error"] = str(e)
     if not rec["decoded"]:
         rec["body_starts_with"] = text_snippet(r["body"])
+    rec["final_url"] = rec["final_url"] + (
+        _query_hint(cfg["realtime_vehicle_positions_url"])
+        if cfg.get("key_header") else "")
     return rec, vehicles
+
+
+def tracking(poll_vehicles):
+    """How positions change for the same bus between tries."""
+    adv, moved, same_ts, gaps, n = 0, 0, 0, [], 0
+    for a, b in zip(poll_vehicles, poll_vehicles[1:]):
+        ia = {v.get("vehicle_id") or v.get("entity_id"): v for v in a}
+        for v in b:
+            k = v.get("vehicle_id") or v.get("entity_id")
+            if k not in ia:
+                continue
+            n += 1
+            p = ia[k]
+            if v.get("timestamp") and p.get("timestamp"):
+                if v["timestamp"] > p["timestamp"]:
+                    adv += 1
+                    gaps.append(v["timestamp"] - p["timestamp"])
+                else:
+                    same_ts += 1
+            if (v.get("latitude"), v.get("longitude")) != (
+                    p.get("latitude"), p.get("longitude")):
+                moved += 1
+    if not n:
+        return None
+    gaps.sort()
+    return {"bus_pairs_compared": n,
+            "share_with_newer_timestamp_pct": round(100.0 * adv / n, 1),
+            "share_with_new_position_pct": round(100.0 * moved / n, 1),
+            "median_seconds_between_bus_updates": gaps[len(gaps) // 2]
+            if gaps else None}
 
 
 def field_population(vehicles):
@@ -209,9 +266,10 @@ def check_static(cfg, key, timeout):
     results = []
     for url in cfg.get("static_gtfs_urls", []):
         for use_key in (True, False):
-            u = with_key(url, cfg["key_query_param"], key) if use_key else url
-            r = fetch(u, timeout, key_param=cfg["key_query_param"])
-            rec = {"url": safe_url(url), "with_key": use_key,
+            r = keyed_fetch(cfg, url, key, timeout) if use_key else \
+                fetch(url, timeout)
+            rec = {"url": safe_url(url) + _query_hint(url),
+                   "with_key": use_key,
                    "status": r["status"], "hops": r["hops"],
                    "bytes": r["bytes"], "content_type": r["content_type"],
                    "error": r["error"]}
@@ -230,9 +288,18 @@ def check_static(cfg, key, timeout):
             elif body:
                 rec["body_starts_with"] = text_snippet(body)
             results.append(rec)
-            if rec.get("gtfs_files_rows"):
+            if rec.get("gtfs_files_rows") or use_key and rec["status"] in (
+                    200, 401, 403, 404):
                 break
+        if any(x.get("gtfs_files_rows") for x in results):
+            break
     return results
+
+
+def _query_hint(url):
+    """Show a query string only when the key is not sent in it."""
+    q = urllib.parse.urlsplit(url).query
+    return redact("?" + q) if q else ""
 
 
 URL_RE = re.compile(r"""["'`]((?:https?://|/)[A-Za-z0-9_\-./{}:%]{3,200})(?:[?#][^"'`\s]{0,200})?["'`]""")
@@ -326,15 +393,20 @@ def render(report):
     a("")
     a("## Realtime feed, %d tries" % len(report["polls"]))
     a("")
-    a("| # | time | HTTP | bytes | buses | feed timestamp | newest bus time |")
-    a("|---|---|---|---|---|---|---|")
+    a("| # | time | HTTP | bytes | buses | feed timestamp | feed age (s) | buses silent >10 min |")
+    a("|---|---|---|---|---|---|---|---|")
     for i, p in enumerate(report["polls"], 1):
-        a("| %d | %s | %s | %s | %s | %s | %s |" % (
+        a("| %d | %s | %s | %s | %s | %s | %s | %s |" % (
             i, p["fetched_at"], p["status"] or p["error"], p["bytes"],
             p.get("vehicles", "-"), p.get("header_time", "-"),
-            p.get("newest_vehicle_time", "-")))
+            p.get("feed_age_seconds", "-"),
+            ("%s%%" % p["share_bus_older_than_10_min_pct"])
+            if p.get("share_bus_older_than_10_min_pct") is not None else "-"))
     a("")
     first = report["polls"][0] if report["polls"] else {}
+    if first.get("final_url"):
+        a("Feed address: %s" % first["final_url"])
+        a("")
     if first.get("hops") and len(first["hops"]) > 1:
         a("Redirects: " + " -> ".join("%s (%s)" % (h["url"], h["status"])
                                       for h in first["hops"]))
@@ -361,6 +433,12 @@ def render(report):
         for k, v in report["vehicle_summary"].items():
             a("- %s: %s" % (k, v))
         a("")
+        if report.get("tracking"):
+            a("## Same bus across tries")
+            a("")
+            for k, v in report["tracking"].items():
+                a("- %s: %s" % (k, v))
+            a("")
     a("## Static GTFS download")
     a("")
     for s in report["static"]:
@@ -374,8 +452,9 @@ def render(report):
         if s.get("body_starts_with"):
             a("  - reply began: `%s`" % s["body_starts_with"])
     a("")
-    a("## Feed-like addresses mentioned by the Transport Stack site")
-    a("")
+    if report["discovery"]:
+        a("## Feed-like addresses mentioned by the Transport Stack site")
+        a("")
     for page, d in report["discovery"].items():
         a("- %s: %s" % (page, d["status"] or d["error"]))
         for addr in d["addresses"]:
@@ -411,7 +490,7 @@ def main(argv=None):
                       "error": r["error"],
                       "final_url": r["final_url"]})
 
-    polls, vehicles_last = [], []
+    polls, vehicles_last, per_poll = [], [], []
     if key:
         for i in range(args.polls):
             if i:
@@ -420,6 +499,7 @@ def main(argv=None):
             polls.append(rec)
             if vehicles:
                 vehicles_last = vehicles
+            per_poll.append(vehicles)
             print(redact("try %d: HTTP %s, %s bytes, %s buses" % (
                 i + 1, rec["status"] or rec["error"], rec["bytes"],
                 rec.get("vehicles", "-"))), flush=True)
@@ -435,6 +515,7 @@ def main(argv=None):
         "timestamps_advance": (len(set(hts)) > 1) if len(hts) > 1 else None,
         "fields": field_population(vehicles_last) if vehicles_last else None,
         "vehicle_summary": describe_vehicles(vehicles_last),
+        "tracking": tracking([v for v in per_poll if v]),
         "static": check_static(cfg, key, timeout) if key else [],
         "discovery": discover(cfg, timeout),
     }
