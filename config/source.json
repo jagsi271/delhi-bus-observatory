@@ -16,5 +16,6 @@
     "https://delhi.transportstack.in/"
   ],
   "poll_interval_seconds": 20,
-  "request_timeout_seconds": 30
+  "request_timeout_seconds": 30,
+  "_status": "14 Dec 2026: the old OTD address answers HTTP 410 Gone and says the API has moved to the Delhi Transport Stack, which issues new keys. Update realtime_vehicle_positions_url and static_gtfs_urls once the Transport Stack address is known."
 }
