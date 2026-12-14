@@ -1,0 +1,20 @@
+{
+  "_comment": "Where the bus data comes from. No API key here: the key is read only from the OTD_API_KEY environment variable (a GitHub secret, or a line in your phone's private settings file). To switch to the Delhi Transport Stack later, change these addresses only.",
+  "source_name": "Open Transit Data (OTD), Department of Transport, GNCTD",
+  "attribution": "Data: Open Transit Data (OTD), Department of Transport, Government of NCT of Delhi.",
+  "key_env_var": "OTD_API_KEY",
+  "key_query_param": "key",
+  "realtime_vehicle_positions_url": "https://otd.delhi.gov.in/api/realtime/VehiclePositions.pb",
+  "static_gtfs_urls": [
+    "https://otd.delhi.gov.in/data/static/GTFS.zip"
+  ],
+  "reachability_urls": [
+    "https://otd.delhi.gov.in/",
+    "https://delhi.transportstack.in/"
+  ],
+  "discovery_pages": [
+    "https://delhi.transportstack.in/"
+  ],
+  "poll_interval_seconds": 20,
+  "request_timeout_seconds": 30
+}

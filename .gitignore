@@ -1,0 +1,10 @@
+# Never commit keys or local settings
+.env
+*.env
+secrets*
+config/local*.json
+# Outputs
+feed-check-report/
+data/
+__pycache__/
+*.pyc

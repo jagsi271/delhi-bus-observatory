@@ -1,0 +1,38 @@
+name: Feed check (phase 0)
+
+# Runs only when started by hand (Actions tab > Feed check > Run workflow).
+# The API key comes from the repository secret OTD_API_KEY. It is never
+# printed: GitHub hides secrets in logs, and the script strips the key from
+# every address and message it writes.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feed-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Offline self-test (fake key, local test server)
+        run: python -m unittest discover -s tests -t .
+      - name: Check the live feed
+        env:
+          OTD_API_KEY: ${{ secrets.OTD_API_KEY }}
+        run: python -m observatory.feed_check --polls 5 --gap 30 --out feed-check-report
+      - name: Keep the report (no key inside)
+        uses: actions/upload-artifact@v4
+        with:
+          name: feed-check-report
+          path: feed-check-report/
+          retention-days: 14
