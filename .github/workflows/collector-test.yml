@@ -1,0 +1,49 @@
+name: Collector test run
+# Runs the collector against the live feed for a few minutes and reports
+# storage use. Nothing readable is published: the collected rows leave the
+# runner only encrypted to the key in .github/smoke-test-recipient.pem, so
+# only the holder of the matching private key can read them.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How long to collect"
+        default: "10"
+      encrypted_dump:
+        description: "Print the collected rows, encrypted, to the log"
+        default: "yes"
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests (offline, fake key)
+        run: python -m unittest discover -s tests -t . -v
+      - name: Collect
+        env:
+          OTD_API_KEY: ${{ secrets.OTD_API_KEY }}
+        run: |
+          python -m observatory.collector --data /tmp/dbo --minutes "${{ inputs.minutes }}" > /tmp/collector.log 2>&1 || true
+          tail -n 5 /tmp/collector.log
+          grep -c " ok " /tmp/collector.log || true
+      - name: Measure
+        run: python -m observatory.measure /tmp/dbo
+      - name: Encrypted copy of the rows
+        if: ${{ inputs.encrypted_dump == 'yes' }}
+        run: |
+          set -e
+          cd /tmp
+          tar czf dbo.tgz -C /tmp/dbo raw observatory.sqlite
+          openssl rand -out k.bin 32
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in dbo.tgz -out dbo.enc -pass file:k.bin
+          openssl pkeyutl -encrypt -pubin -inkey "$GITHUB_WORKSPACE/.github/smoke-test-recipient.pem" \
+            -pkeyopt rsa_padding_mode:oaep -in k.bin -out k.enc
+          rm -f k.bin dbo.tgz
+          echo "BEGIN-KEY"; base64 -w 76 k.enc; echo; echo "END-KEY"
+          echo "BEGIN-DATA"; base64 -w 76 dbo.enc; echo; echo "END-DATA"
