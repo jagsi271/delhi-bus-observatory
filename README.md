@@ -28,6 +28,7 @@ credit this source.
 
 - Android phone: `docs/setup-termux.md`
 - Linux VM: `docs/setup-linux-vm.md`
+- Free Oracle Cloud server, set up from your phone: [`docs/setup-oracle-cloud.md`](docs/setup-oracle-cloud.md)
 
 Both use one private settings file, `~/.dbo.env` (template:
 `docs/dbo.env.example`). It holds the API key and never goes in the repo.

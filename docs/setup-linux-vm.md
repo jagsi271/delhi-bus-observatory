@@ -1,7 +1,8 @@
 # Run the collector on a Linux VM
 
 Use this instead of a phone if you have a small always-on Linux server
-(Ubuntu 22.04 or 24.04; 1 CPU, 1 GB RAM and 20 GB disk are plenty). Every
+(Ubuntu 22.04 or 24.04; 1 CPU, 1 GB RAM and 20 GB disk are plenty). No server yet? `docs/setup-oracle-cloud.md` sets up a free one
+on Oracle Cloud from your phone. Every
 command is copied as is. The only thing you type yourself is marked
 **PASTE_YOUR_KEY_HERE**.
 
